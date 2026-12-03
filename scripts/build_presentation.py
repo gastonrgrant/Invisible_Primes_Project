@@ -1,372 +1,343 @@
-"""Build the Invisible Primes draft PowerPoint deck."""
+"""Build presentation-ready PPTX + PDF with natural prose (not telegraphic bullets)."""
+
+from __future__ import annotations
 
 from pathlib import Path
 
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
-from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Emu, Inches, Pt
+from pptx.util import Inches, Pt
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.lib.colors import HexColor
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image, KeepTogether
 
 ROOT = Path(__file__).resolve().parents[1]
-CHARTS = ROOT / "outputs" / "charts"
-OUT = ROOT / "outputs" / "Invisible_Primes_Draft_Slides.pptx"
-
-# 16:9
-prs = Presentation()
-prs.slide_width = Inches(13.333)
-prs.slide_height = Inches(7.5)
+CH = ROOT / "outputs" / "charts"
+OUT = ROOT / "outputs"
+PPTX = OUT / "Invisible_Primes_Draft_Slides.pptx"
+PDF = OUT / "Invisible_Primes_Presentation.pdf"
 
 NAVY = RGBColor(0x1D, 0x35, 0x5C)
 TEAL = RGBColor(0x2A, 0x9D, 0x8F)
-DARK = RGBColor(0x22, 0x22, 0x22)
-GRAY = RGBColor(0x55, 0x55, 0x55)
-LIGHT = RGBColor(0xF4, 0xF6, 0xF8)
+DARK = RGBColor(0x1F, 0x29, 0x37)
+GRAY = RGBColor(0x4B, 0x55, 0x63)
+LIGHT = RGBColor(0xF8, 0xFA, 0xFC)
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)
-ACCENT = RGBColor(0xE7, 0x6F, 0x51)
+
+# Each slide: title, list of full sentences, optional image
+SLIDES = [
+    {
+        "title": "Invisible Primes",
+        "lines": [
+            "Finding creditworthy borrowers who are hidden inside subprime LendingClub grades.",
+            "We predict default risk with machine learning, then check whether the loans we flag were actually good investments using real payments and recoveries.",
+        ],
+        "hero": True,
+    },
+    {
+        "title": "The idea",
+        "lines": [
+            "LendingClub grades every loan from A to G and charges a higher interest rate when the grade looks riskier.",
+            "Some borrowers graded D through G may still repay about as reliably as safer grades.",
+            "If that happens, a buyer gets a high interest rate without taking on as much default risk as the grade suggests.",
+            "Our project tests whether a model can find those borrowers in historical LendingClub data.",
+        ],
+    },
+    {
+        "title": "What we built",
+        "lines": [
+            "We built one machine learning product: a model that estimates each loan’s chance of default.",
+            "We still care about investment usefulness, but that part is an evaluation step, not a second trained model.",
+            "After the default model flags loans, we measure the cash those loans actually returned, including early payoffs and recoveries after charge-off.",
+            "That keeps the scope focused, which is what our midterm feedback asked for.",
+        ],
+    },
+    {
+        "title": "The questions we answer",
+        "lines": [
+            "First: among loans graded D through G, can we identify a subset that defaults about as often as grade B?",
+            "Second: using money that was actually paid back, were those loans better investments than the rest of D through G?",
+            "Third: inside a single letter grade, can the model still tell riskier loans from safer ones better than the grade alone?",
+        ],
+    },
+    {
+        "title": "Grades, rates, and what “risky on paper” means",
+        "lines": [
+            "A LendingClub grade is the platform’s risk label for the loan, and the interest rate is how that risk gets priced.",
+            "In this dataset, default rates rise sharply from A to G, while average FICO scores barely move.",
+            "So when we say a loan looks subprime on paper, we mean grades D through G, not a rejected deep-subprime credit file.",
+            "Everyone in this accepted-loan tape was already approved, usually with a FICO around 660 or higher.",
+        ],
+        "image": "grade_default_ladder.png",
+    },
+    {
+        "title": "How we calculate realized return",
+        "lines": [
+            "For each finished loan we add up principal repaid, interest repaid, late fees, and post-default recoveries, then subtract collection fees.",
+            "We divide that cash by the original loan amount and subtract one. Positive means the lender got back more than was lent; negative means less.",
+            "Early payoffs are already reflected, because we only count interest that was actually received.",
+            "This is a simple cash multiple for comparing groups. It is not a full bank-style IRR.",
+        ],
+        "image": "return_formula.png",
+    },
+    {
+        "title": "How we measure loss given default",
+        "lines": [
+            "Loss given default is the share of a loan that is lost when the borrower charges off.",
+            "In the midterm work we assumed that loss was about 60 percent.",
+            "With the full tape we no longer need that assumption. We observe the cash that came back after default.",
+            "On test-set defaults, the average realized return is about negative 62 percent, so observed loss given default is roughly 62 percent.",
+        ],
+        "image": "lgd_explained.png",
+    },
+    {
+        "title": "Data and missing outcomes",
+        "lines": [
+            "We moved from the smaller course files to the full LendingClub accepted-loan tape, which includes payments and recoveries.",
+            "About 912,000 loans were still Current, Late, or otherwise unfinished, so we dropped them.",
+            "A supervised default model needs a known final outcome, and so does an honest cash evaluation.",
+            "That choice biases absolute returns downward, because early defaults and early payoffs are over-represented among resolved loans.",
+        ],
+    },
+    {
+        "title": "Train, validation, and test",
+        "lines": [
+            "We split by issue date so the model only learns from the past.",
+            "Training uses loans from 2014 and 2015.",
+            "Validation uses the first half of 2016 to choose the winning model and the invisible-prime probability cutoff.",
+            "Test uses resolved loans from mid-2016 through 2018, reported once with those choices frozen.",
+        ],
+        "image": "validation_protocol.png",
+    },
+    {
+        "title": "What we measure, and why accuracy is the wrong score",
+        "lines": [
+            "ROC-AUC tells us how well the model ranks riskier loans above safer ones.",
+            "Within-grade ROC-AUC asks the same question inside a single letter grade, which is the metric that matters for invisible primes.",
+            "PR-AUC puts more weight on performance when defaults are uncommon.",
+            "Accuracy is a poor goal here, because calling every loan “will repay” looks accurate when most loans do not default.",
+        ],
+        "image": "metrics_explained.png",
+    },
+    {
+        "title": "The three algorithms we compared",
+        "lines": [
+            "Logistic regression turns a weighted combination of features into a default probability. It is clear and stable, but weak when risk depends on feature interactions.",
+            "A random forest averages many decision trees. It can capture nonlinear patterns, but it was less precise than boosting for within-grade ranking.",
+            "Gradient boosting builds trees in sequence, and each new tree focuses on loans the earlier trees mishandled.",
+            "We trained each algorithm with borrower information alone, and again with LendingClub’s grade and interest rate included.",
+        ],
+        "image": "ml_algorithms_explained.png",
+    },
+    {
+        "title": "Bakeoff results",
+        "lines": [
+            "The validation winner was gradient boosting with grade and interest rate included.",
+            "Its within-grade ROC-AUC was about 0.618, compared with about 0.545 for using the grade alone.",
+            "On the frozen test set, overall ROC-AUC was about 0.70.",
+            "Models that could see LendingClub’s grade beat models that ignored it, which means we should refine the seller’s label rather than throw it away.",
+        ],
+        "image": "bakeoff_annotated.png",
+    },
+    {
+        "title": "Why boosting won",
+        "lines": [
+            "Invisible primes are mostly an interaction story: a risky grade combined with low debt-to-income and a small loan relative to income.",
+            "Logistic regression has trouble expressing that kind of combination, so it ranked within-grade risk less well.",
+            "Random forest can model interactions, but on this bakeoff it still trailed boosting.",
+            "Boosting keeps correcting hard cases, which is exactly where same-grade differences show up.",
+        ],
+    },
+    {
+        "title": "How we define an invisible prime",
+        "lines": [
+            "The loan must be graded D, E, F, or G.",
+            "The model’s predicted chance of default must sit at or below a cutoff chosen on the validation period.",
+            "We chose that cutoff so the flagged validation loans defaulted at roughly grade B’s rate, with a small allowance of about 15 percent above it.",
+            "The cutoff, about 13.6 percent predicted default probability, was then frozen before we looked at test results.",
+        ],
+    },
+    {
+        "title": "Default results on the test set",
+        "lines": [
+            "We flagged 1,699 invisible primes. They defaulted 15.6 percent of the time and paid about 19.3 percent interest.",
+            "Grade B loans also defaulted 15.6 percent of the time, but paid only about 10.6 percent interest.",
+            "The remaining D through G loans defaulted 37.5 percent of the time.",
+            "So the flagged group matches grade B on defaults while still carrying a subprime interest rate. It is a niche, about 2 percent of D through G, not most of the bucket.",
+        ],
+        "image": "default_rates_by_group.png",
+    },
+    {
+        "title": "Why they look risky on paper but repay better",
+        "lines": [
+            "Their FICO scores are almost the same as other D through G borrowers, so the credit score is not the hidden signal.",
+            "What stands out is leverage: much lower debt-to-income, and a much smaller loan relative to income.",
+            "LendingClub still places them in a high-rate D through G bucket, but the specific loan is easy to repay.",
+            "In short, the grade overstates risk for low-leverage borrowers inside those buckets.",
+        ],
+        "image": "why_invisible_primes.png",
+    },
+    {
+        "title": "The profile evidence",
+        "lines": [
+            "Compared with other D through G loans, invisible primes look similar on FICO.",
+            "They look very different on debt-to-income and loan size relative to income.",
+            "That supports a “misgraded leverage” story, not a “secretly excellent credit score” story.",
+            "One caveat: some of the effect may come from the small loan itself, not only from borrower quality. That needs a matched loan-size check later.",
+        ],
+        "image": "profile_comparison.png",
+    },
+    {
+        "title": "Investment results using real cash",
+        "lines": [
+            "Invisible primes returned about negative 1.2 percent on average using actual payments and recoveries.",
+            "Prime A and B loans returned about negative 1.4 percent. Other D through G returned about negative 14 percent.",
+            "Relative to their grade bucket, the flagged loans look far better, and they land close to prime on cash.",
+            "This is the investment usefulness check. It is not a separately trained pricing model.",
+        ],
+        "image": "realized_returns_by_group.png",
+    },
+    {
+        "title": "Why group averages can still look negative",
+        "lines": [
+            "Fully paid loans in the test set returned about positive 10 percent on average.",
+            "Defaulted loans returned about negative 62 percent.",
+            "With roughly 22 percent defaults among resolved test loans, those losses pull many group averages below zero.",
+            "Early payoffs also reduce interest income. So we emphasize relative gaps more than absolute percentages.",
+        ],
+        "image": "why_returns_negative.png",
+    },
+    {
+        "title": "Limitations",
+        "lines": [
+            "Resolved-only evaluation makes absolute returns look worse than a live portfolio would.",
+            "We only tested one economic window, 2016 through 2018, not a deep recession.",
+            "The invisible-prime set is small, so this is a niche finding rather than proof that most subprime is mispriced.",
+            "We cannot speak for rejected applicants, our return metric is not a full IRR, and features like state would need fairness review before real lending use.",
+        ],
+    },
+    {
+        "title": "Bottom line",
+        "lines": [
+            "Loans with the same LendingClub grade are not equally risky, and a model can rank them.",
+            "The invisible primes we flagged defaulted like grade B borrowers while paying roughly 19 percent interest.",
+            "On real cash, they looked close to prime and much better than buying D through G blindly.",
+            "They are graded poorly because of risk buckets and pricing, and they repay better mainly because they borrow little relative to their income.",
+        ],
+    },
+]
 
 
-def add_bg(slide, color=LIGHT):
-    shape = slide.shapes.add_shape(
-        MSO_SHAPE.RECTANGLE, 0, 0, prs.slide_width, prs.slide_height
-    )
-    shape.fill.solid()
-    shape.fill.fore_color.rgb = color
-    shape.line.fill.background()
-
-
-def add_bar(slide, color=NAVY, height=Inches(0.15)):
-    shape = slide.shapes.add_shape(
-        MSO_SHAPE.RECTANGLE, 0, 0, prs.slide_width, height
-    )
-    shape.fill.solid()
-    shape.fill.fore_color.rgb = color
-    shape.line.fill.background()
-
-
-def set_run(run, size=18, bold=False, color=DARK, font="Calibri"):
+def set_run(run, size=16, bold=False, color=DARK):
+    run.font.name = "Arial"
     run.font.size = Pt(size)
     run.font.bold = bold
     run.font.color.rgb = color
-    run.font.name = font
 
 
-def add_title(slide, text, top=Inches(0.35), size=32):
-    box = slide.shapes.add_textbox(Inches(0.6), top, Inches(12.1), Inches(0.8))
-    tf = box.text_frame
-    tf.word_wrap = True
-    p = tf.paragraphs[0]
-    run = p.add_run()
-    run.text = text
-    set_run(run, size=size, bold=True, color=NAVY)
-    return box
+def add_bg(slide, color=LIGHT):
+    shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, prs.slide_width, prs.slide_height)
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = color
+    shape.line.fill.background()
+    spTree = slide.shapes._spTree
+    sp = shape._element
+    spTree.remove(sp)
+    spTree.insert(2, sp)
 
 
-def add_bullets(slide, items, left=Inches(0.7), top=Inches(1.3), width=Inches(11.8), height=Inches(5.5), size=18):
-    box = slide.shapes.add_textbox(left, top, width, height)
-    tf = box.text_frame
-    tf.word_wrap = True
-    for i, item in enumerate(items):
-        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
-        p.level = item.get("level", 0)
-        p.space_after = Pt(8)
-        run = p.add_run()
-        run.text = item["text"]
-        set_run(run, size=size - 2 * item.get("level", 0), bold=item.get("bold", False), color=item.get("color", DARK))
-    return box
+def add_top_bar(slide):
+    bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, prs.slide_width, Inches(0.12))
+    bar.fill.solid()
+    bar.fill.fore_color.rgb = TEAL
+    bar.line.fill.background()
 
 
-def add_footer(slide, text):
-    box = slide.shapes.add_textbox(Inches(0.6), Inches(7.05), Inches(12), Inches(0.3))
-    p = box.text_frame.paragraphs[0]
-    run = p.add_run()
-    run.text = text
-    set_run(run, size=11, color=GRAY)
+def build_pptx():
+    global prs
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    layout = prs.slide_layouts[6]
+    total = len(SLIDES)
+
+    for i, spec in enumerate(SLIDES, 1):
+        slide = prs.slides.add_slide(layout)
+        add_bg(slide, WHITE if spec.get("hero") else LIGHT)
+        add_top_bar(slide)
+
+        title = slide.shapes.add_textbox(Inches(0.6), Inches(0.32), Inches(12.1), Inches(0.7))
+        tr = title.text_frame.paragraphs[0].add_run()
+        tr.text = spec["title"]
+        set_run(tr, size=32 if spec.get("hero") else 26, bold=True, color=NAVY)
+
+        has_img = bool(spec.get("image")) and (CH / spec["image"]).exists()
+        width = Inches(5.9) if has_img else Inches(12.0)
+        top = Inches(1.8) if spec.get("hero") else Inches(1.15)
+        body = slide.shapes.add_textbox(Inches(0.6), top, width, Inches(5.4))
+        tf = body.text_frame
+        tf.word_wrap = True
+        first = True
+        for text in spec["lines"]:
+            text = text.strip()
+            if not text:
+                continue
+            p = tf.paragraphs[0] if first else tf.add_paragraph()
+            first = False
+            p.space_after = Pt(12)
+            run = p.add_run()
+            run.text = text
+            set_run(run, size=17 if has_img else 18, color=DARK)
+
+        if has_img:
+            slide.shapes.add_picture(str(CH / spec["image"]), Inches(6.7), Inches(1.15), width=Inches(6.1))
+
+        foot = slide.shapes.add_textbox(Inches(0.6), Inches(7.1), Inches(12.1), Inches(0.28))
+        fr = foot.text_frame.paragraphs[0].add_run()
+        fr.text = f"Invisible Primes  ·  {i}/{total}"
+        set_run(fr, size=10, color=GRAY)
+
+    prs.save(PPTX)
+    print("Wrote", PPTX, "slides", total)
 
 
-def add_image(slide, path, left, top, width=None, height=None):
-    if width and height:
-        slide.shapes.add_picture(str(path), left, top, width=width, height=height)
-    elif width:
-        slide.shapes.add_picture(str(path), left, top, width=width)
-    else:
-        slide.shapes.add_picture(str(path), left, top, height=height)
+def build_pdf():
+    styles = getSampleStyleSheet()
+    h = ParagraphStyle("h", parent=styles["Heading1"], fontSize=14, textColor=HexColor("#1d355c"), spaceAfter=8)
+    b = ParagraphStyle("b", parent=styles["Normal"], fontSize=10, leading=14, spaceAfter=6)
+    doc = SimpleDocTemplate(
+        str(PDF),
+        pagesize=letter,
+        leftMargin=0.65 * inch,
+        rightMargin=0.65 * inch,
+        topMargin=0.55 * inch,
+        bottomMargin=0.55 * inch,
+    )
+    story = [
+        Paragraph("Invisible Primes — Presentation PDF", h),
+        Paragraph("Use this if Keynote will not open the PowerPoint file.", b),
+        Spacer(1, 8),
+    ]
+    for spec in SLIDES:
+        block = [Paragraph(spec["title"], h)]
+        for t in spec["lines"]:
+            block.append(Paragraph(t, b))
+        if spec.get("image") and (CH / spec["image"]).exists():
+            block.append(Spacer(1, 4))
+            block.append(Image(str(CH / spec["image"]), width=6.4 * inch, height=2.7 * inch, kind="proportional"))
+        story.append(KeepTogether(block))
+        story.append(Spacer(1, 8))
+    doc.build(story)
+    print("Wrote", PDF)
 
 
-def new_slide():
-    slide = prs.slides.add_slide(prs.slide_layouts[6])  # blank
-    add_bg(slide)
-    add_bar(slide)
-    return slide
+if __name__ == "__main__":
+    build_pptx()
+    build_pdf()
+    import zipfile
 
-
-# 1 Title
-s = new_slide()
-add_bg(s, WHITE)
-add_bar(s, TEAL, Inches(0.2))
-box = s.shapes.add_textbox(Inches(0.8), Inches(2.2), Inches(11.5), Inches(1.2))
-r = box.text_frame.paragraphs[0].add_run()
-r.text = "Invisible Primes"
-set_run(r, size=48, bold=True, color=NAVY)
-box2 = s.shapes.add_textbox(Inches(0.8), Inches(3.4), Inches(11.5), Inches(1.2))
-r = box2.text_frame.paragraphs[0].add_run()
-r.text = "Finding creditworthy borrowers hidden in subprime grades\n— and checking whether those loans were good investments"
-set_run(r, size=22, color=GRAY)
-box3 = s.shapes.add_textbox(Inches(0.8), Inches(5.5), Inches(11.5), Inches(0.8))
-r = box3.text_frame.paragraphs[0].add_run()
-r.text = "Draft presentation  ·  LendingClub loan data  ·  Credit default model + investment evaluation"
-set_run(r, size=16, color=GRAY)
-
-# 2 Agenda
-s = new_slide()
-add_title(s, "Agenda")
-add_bullets(s, [
-    {"text": "1. Motivation: buying mislabeled / mispriced loans"},
-    {"text": "2. Key finance concepts (quick glossary)"},
-    {"text": "3. Data, scope, and how we handle missing outcomes"},
-    {"text": "4. Modeling approach and bakeoff"},
-    {"text": "5. Results: invisible primes (default view)"},
-    {"text": "6. Results: investment proof (pricing evaluation)"},
-    {"text": "7. Limitations and clarifications"},
-    {"text": "8. Next steps for the final presentation"},
-])
-add_footer(s, "Invisible Primes — draft slides")
-
-# 3 Motivation
-s = new_slide()
-add_title(s, "Motivation: the bank-buying idea")
-add_bullets(s, [
-    {"text": "Banks and platforms sell loans priced by how risky the borrower looks on paper."},
-    {"text": "A “subprime” label → higher interest rate (the price of risk)."},
-    {"text": "If a buyer can tell some borrowers are safer than the label, they get:"},
-    {"text": "Lower default risk than the grade implies", "level": 1},
-    {"text": "While still earning the high subprime interest rate", "level": 1},
-    {"text": "Our question: can machine learning find these invisible primes in LendingClub data?"},
-], size=20)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 4 Two questions
-s = new_slide()
-add_title(s, "Two questions — one model")
-add_bullets(s, [
-    {"text": "Default question: Are some D–G borrowers actually about as safe as A–B / grade B?"},
-    {"text": "Investment question: Were those loans good buys using real cash returned?"},
-    {"text": "Scope lock (per midterm feedback): we build ONE credit-default model."},
-    {"text": "Pricing / investment is evaluation-only — not a second trained pricing model.", "bold": True},
-    {"text": "Punchline we want: we flagged low-grade loans as good buys — and cash outcomes agree."},
-], size=20)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 5 Glossary 1
-s = new_slide()
-add_title(s, "Finance concepts: grades, default, interest")
-add_bullets(s, [
-    {"text": "LendingClub grade (A–G): the seller’s risk label. A is safest; G is riskiest."},
-    {"text": "Prime on paper: grades A–B. Subprime on paper (here): grades D–G."},
-    {"text": "Default / charge-off: borrower stops paying; lender writes the loan off as a loss."},
-    {"text": "Interest rate: compensation for risk. Higher grade risk → higher rate."},
-    {"text": "Important: FICO barely moves from B→G here; the grade uses much more than FICO."},
-], size=19)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 6 Grade ladder chart
-s = new_slide()
-add_title(s, "Concept check: grade tracks default risk")
-add_image(s, CHARTS / "grade_default_ladder.png", Inches(1.5), Inches(1.2), width=Inches(10.2))
-add_footer(s, "Training period default rates by LendingClub grade")
-
-# 7 Glossary 2
-s = new_slide()
-add_title(s, "Finance concepts: return, prepayment, LGD")
-add_bullets(s, [
-    {"text": "Realized return: (cash received ÷ amount lent) − 1. Negative means got back less than lent."},
-    {"text": "Prepayment: borrower pays off early → less total interest than the full schedule."},
-    {"text": "LGD (loss given default): share of the loan lost when someone defaults."},
-    {"text": "Midterm: we assumed ~60% LGD. Now: we measure it from actual recoveries (~62% observed)."},
-    {"text": "Cash formula we use:", "bold": True},
-    {"text": "money back = principal + interest + late fees + recoveries − collection fees", "level": 1},
-    {"text": "realized return = money back / loan amount − 1", "level": 1},
-], size=18)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 8 Data
-s = new_slide()
-add_title(s, "Dataset: full LendingClub accepted-loan tape")
-add_bullets(s, [
-    {"text": "Source: public LendingClub accepted loans (2007–2018Q4), ~2.26M rows, 151 columns."},
-    {"text": "Upgrade from midterm: now includes payments, recoveries, and richer status labels."},
-    {"text": "Time splits (out-of-time, like a real buyer):"},
-    {"text": "Train: 2014–2015  ·  Validation: H1 2016  ·  Test: mid-2016–2018 (resolved only)", "level": 1},
-    {"text": "Analysis set: ~1.12M resolved loans after filters."},
-], size=19)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 9 Missing targets
-s = new_slide()
-add_title(s, "Missing / unresolved outcomes — what we did")
-add_bullets(s, [
-    {"text": "Dropped 912,602 unresolved loans (Current, Late, In Grace, missing status)."},
-    {"text": "Kept only final outcomes: Fully Paid vs Charged Off / Default."},
-    {"text": "Why: cannot supervise or honestly evaluate without a known outcome."},
-    {"text": "Clarification: this biases the test set toward early defaults and early payoffs,", "bold": True},
-    {"text": "especially for 60-month loans still outstanding. Absolute returns look worse than a live book.", "level": 1},
-], size=19)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 10 Method
-s = new_slide()
-add_title(s, "How we find invisible primes")
-add_bullets(s, [
-    {"text": "Model type: supervised classification — predict chance of default."},
-    {"text": "Compared: logistic regression, random forest, histogram gradient boosting."},
-    {"text": "Each in borrower-only and buyer (adds grade + interest rate) versions."},
-    {"text": "Baselines: (1) LendingClub grade-only rates  (2) logistic on borrower features."},
-    {"text": "Winner chosen on validation (within-grade ROC-AUC). Threshold frozen, then tested once."},
-    {"text": "Invisible prime filter: grade D–G AND predicted default risk ≤ validation threshold (~13.6%)."},
-], size=18)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 11 Bakeoff chart
-s = new_slide()
-add_title(s, "Model bakeoff (validation within-grade ROC-AUC)")
-add_image(s, CHARTS / "model_bakeoff.png", Inches(1.3), Inches(1.15), width=Inches(10.5))
-add_footer(s, "Winner: hgb_buyer (gradient boosting + LendingClub grade/rate)")
-
-# 12 Bakeoff table notes
-s = new_slide()
-add_title(s, "Bakeoff takeaway")
-add_bullets(s, [
-    {"text": "Winner: HistGradientBoosting buyer model (uses borrower details + grade/rate)."},
-    {"text": "Validation ROC-AUC ≈ 0.73; within-grade ROC-AUC ≈ 0.62 (grade-only ≈ 0.54)."},
-    {"text": "Within-grade skill matters: same letter grade, can we still rank who defaults?"},
-    {"text": "If within-grade AUC were ~0.50, there would be nothing to buy cheap."},
-    {"text": "Buyer versions beat borrower-only → we use the seller’s grade, we don’t ignore it."},
-], size=19)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 13 Default results table
-s = new_slide()
-add_title(s, "Results: invisible primes (default view)")
-add_bullets(s, [
-    {"text": "Test-set flagged loans: 1,699  |  Threshold frozen on validation (~13.6% predicted risk)"},
-    {"text": "Group                          Loans      Default     Avg interest"},
-    {"text": "Prime A–B                     151,103        12.5%            9.4%"},
-    {"text": "Grade B                        98,424        15.6%           10.6%"},
-    {"text": "Invisible primes                1,699        15.6%           19.3%", "bold": True, "color": TEAL},
-    {"text": "Other D–G                      82,121        37.5%           21.6%"},
-    {"text": "They default like grade B while earning roughly double the interest rate."},
-], size=18)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 14 Default chart
-s = new_slide()
-add_title(s, "Invisible primes default like prime / near-prime borrowers")
-add_image(s, CHARTS / "default_rates_by_group.png", Inches(1.4), Inches(1.15), width=Inches(10.4))
-add_footer(s, "Test period actual default rates")
-
-# 15 Profile
-s = new_slide()
-add_title(s, "What makes them “invisible”?")
-add_bullets(s, [
-    {"text": "Similar credit scores to other D–G borrowers — FICO alone does not reveal them."},
-    {"text": "Lower debt-to-income (median ~13 vs ~21)."},
-    {"text": "Much smaller loans relative to income (median ~4% vs ~25%)."},
-    {"text": "Interpretation: the grade overstates risk for borrowers who borrow little relative to income."},
-    {"text": "Clarification: this is misgraded among approved near-prime FICO borrowers (≥660),", "bold": True},
-    {"text": "not proof that people with truly bad credit scores are secretly safe.", "level": 1},
-], size=18)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 16 Investment results
-s = new_slide()
-add_title(s, "Results: investment proof (evaluation only)")
-add_bullets(s, [
-    {"text": "Uses actual payments, prepayments, and recoveries — no assumed LGD."},
-    {"text": "Group                         Realized return"},
-    {"text": "Invisible primes                      −1.2%", "bold": True, "color": TEAL},
-    {"text": "Prime A–B                             −1.4%"},
-    {"text": "Grade B                               −2.4%"},
-    {"text": "Other D–G                            −14.0%"},
-    {"text": "Relative story: flagged loans ≈ prime on cash, far better than buying D–G blindly."},
-], size=19)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 17 Returns chart
-s = new_slide()
-add_title(s, "Realized cash returns by group")
-add_image(s, CHARTS / "realized_returns_by_group.png", Inches(1.4), Inches(1.15), width=Inches(10.4))
-add_footer(s, "Negative absolutes are expected in this resolved-only sample — compare groups")
-
-# 18 Why negative
-s = new_slide()
-add_title(s, "Why are realized returns negative?")
-add_image(s, CHARTS / "why_returns_negative.png", Inches(0.6), Inches(1.15), width=Inches(6.5))
-add_bullets(s, [
-    {"text": "Paid loans earn ~+10% on average (many prepaid early)."},
-    {"text": "Defaults lose ~−62% on average (observed LGD)."},
-    {"text": "~22% defaults are enough to pull group averages below zero."},
-    {"text": "Resolved-only test set overweights early defaults & early payoffs."},
-    {"text": "So: trust relative gaps more than absolute %. ", "bold": True},
-], left=Inches(7.3), top=Inches(1.4), width=Inches(5.5), height=Inches(5), size=16)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 19 Limitations
-s = new_slide()
-add_title(s, "Limitations & clarifications")
-add_bullets(s, [
-    {"text": "Resolved-only evaluation biases absolute returns downward."},
-    {"text": "One economic period (2016–2018); need more vintages / stress periods."},
-    {"text": "Invisible-prime group is selective (~1,700 loans) — niche, not a huge market."},
-    {"text": "Loan size vs income may drive part of the effect (person vs small loan)."},
-    {"text": "No rejected applicants → cannot claim results for true deep-subprime credit."},
-    {"text": "Features like state need fairness review before real lending use."},
-], size=18)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 20 Feedback checklist
-s = new_slide()
-add_title(s, "Midterm feedback — how we addressed it")
-add_bullets(s, [
-    {"text": "Pick one scope: default model; investment usefulness via evaluation only."},
-    {"text": "Missing targets: explicitly drop unresolved loans and justify."},
-    {"text": "Baselines: grade-only + logistic regression stated up front."},
-    {"text": "Expanded models: logistic vs random forest vs gradient boosting compared."},
-    {"text": "Beyond midterm: full payment/recovery tape + validation-first threshold."},
-], size=19)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 21 Next steps
-s = new_slide()
-add_title(s, "Next steps before the final presentation")
-add_bullets(s, [
-    {"text": "Polish slides / speaker notes; assign sections to group members."},
-    {"text": "Stress-test across more issue-year windows if time allows."},
-    {"text": "Simple-rule baseline: e.g. “grade D + low DTI + low loan-to-income.”"},
-    {"text": "Explainability: why the model flags each borrower (feature contributions)."},
-    {"text": "Optional: annualize returns or IRR-style metrics for a cleaner investor story."},
-], size=19)
-add_footer(s, "Invisible Primes — draft slides")
-
-# 22 Closing
-s = new_slide()
-add_bg(s, WHITE)
-add_bar(s, TEAL, Inches(0.2))
-box = s.shapes.add_textbox(Inches(0.8), Inches(2.3), Inches(11.5), Inches(2.5))
-tf = box.text_frame
-tf.word_wrap = True
-r = tf.paragraphs[0].add_run()
-r.text = "Bottom line"
-set_run(r, size=28, bold=True, color=NAVY)
-p = tf.add_paragraph()
-p.space_before = Pt(16)
-r = p.add_run()
-r.text = (
-    "LendingClub’s grades misjudge a real (small) set of borrowers. "
-    "Our default model finds D–G loans that default like grade B. "
-    "Using actual payments and recoveries, those loans look far better investments "
-    "than buying subprime grades blindly."
-)
-set_run(r, size=22, color=DARK)
-
-prs.save(OUT)
-print(f"Wrote {OUT}")
+    with zipfile.ZipFile(PPTX) as z:
+        print("pptx zip:", z.testzip() or "OK")

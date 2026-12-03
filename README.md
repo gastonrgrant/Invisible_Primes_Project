@@ -20,13 +20,12 @@ We train a credit default model, use it to flag loans graded D through G that lo
 6. [Methodology](#6-methodology)
 7. [Results in detail](#7-results-in-detail)
 8. [Why do invisible primes exist?](#8-why-do-invisible-primes-exist)
-9. [How the final results relate to the midterm results](#9-how-the-final-results-relate-to-the-midterm-results)
-10. [Limitations and honest caveats](#10-limitations-and-honest-caveats)
-11. [Potential uses and stakeholders](#11-potential-uses-and-stakeholders)
-12. [Repository guide, file by file](#12-repository-guide-file-by-file)
-13. [How to reproduce everything](#13-how-to-reproduce-everything)
-14. [Future work](#14-future-work)
-15. [Notes on data, licensing, and responsible use](#15-notes-on-data-licensing-and-responsible-use)
+9. [Limitations and honest caveats](#9-limitations-and-honest-caveats)
+10. [Potential uses and stakeholders](#10-potential-uses-and-stakeholders)
+11. [Repository guide, file by file](#11-repository-guide-file-by-file)
+12. [How to reproduce everything](#12-how-to-reproduce-everything)
+13. [Future work](#13-future-work)
+14. [Notes on data, licensing, and responsible use](#14-notes-on-data-licensing-and-responsible-use)
 
 ---
 
@@ -46,7 +45,7 @@ In words:
 - The model found 1,699 loans that LendingClub graded D, E, F, or G but that defaulted at the same rate as grade B loans, 15.6%, while still paying about 19.3% interest. That is nearly double the 10.6% that grade B borrowers paid.
 - The remaining 82,121 D through G loans defaulted 37.5% of the time, more than twice as often.
 - Using actual cash flows, the flagged loans lost about 1.2% on average, which is close to prime (A and B) loans and far better than the roughly 14% average loss on the other D through G loans.
-- Absolute returns are negative across the board because of how the test sample is built (explained in [Section 7.5](#75-why-the-average-returns-are-negative) and [Section 10](#10-limitations-and-honest-caveats)). The comparison between groups is the meaningful part, not the absolute level.
+- Absolute returns are negative across the board because of how the test sample is built (explained in [Section 7.5](#75-why-the-average-returns-are-negative) and [Section 9](#9-limitations-and-honest-caveats)). The comparison between groups is the meaningful part, not the absolute level.
 - The invisible primes are a niche. They are about 2% of all D through G loans in the test period, not evidence that most subprime lending is mispriced.
 
 ---
@@ -65,7 +64,7 @@ This project reproduces that situation with public data:
 
 ### Why this is more than a modeling exercise
 
-Credit pricing mistakes cost real money on both sides. A borrower who is overcharged pays more than they should. An investor who cannot tell a safe loan from a risky one in the same grade cannot price either properly. Understanding where grades overstate risk is relevant to lenders, loan buyers, risk managers, and regulators, and [Section 11](#11-potential-uses-and-stakeholders) walks through each of those audiences.
+Credit pricing mistakes cost real money on both sides. A borrower who is overcharged pays more than they should. An investor who cannot tell a safe loan from a risky one in the same grade cannot price either properly. Understanding where grades overstate risk is relevant to lenders, loan buyers, risk managers, and regulators, and [Section 10](#10-potential-uses-and-stakeholders) walks through each of those audiences.
 
 ### What this project is not claiming
 
@@ -107,27 +106,27 @@ We try to answer three connected questions.
 
 ### Scope decision: one model, not two
 
-After the midterm, our instructors advised us to pick one modeling track and go deep, rather than building both a default model and a separate pricing model. We chose the default model. The investment and pricing angle is kept as an **evaluation** of that model's picks, using real payments and recoveries. We do not train a second model whose target is price or expected return.
+We chose one modeling track and went deep, rather than building both a default model and a separate pricing model. We chose the default model. The investment and pricing angle is kept as an **evaluation** of that model's picks, using real payments and recoveries. We do not train a second model whose target is price or expected return.
 
 This keeps the project coherent while preserving what makes it interesting from a business standpoint: the claim that loans the model likes, despite their low grade, really did pay off.
 
-### How we responded to the other midterm feedback
+### Other design decisions
 
-| Feedback | What we did |
+| Question | What we did |
 |---|---|
-| State how missing outcomes are handled | Loans without a final outcome are dropped, with the reasoning and its bias documented in [Section 6.2](#62-outcomes-and-missing-targets). |
-| State which baseline is being used | Two baselines: LendingClub's grade-based historical default rate, and logistic regression on borrower information alone. |
-| Justify why only gradient boosting | We compare logistic regression, random forest, and gradient boosting, and select the winner on validation data. |
+| How are missing outcomes handled? | Loans without a final outcome are dropped, with the reasoning and its bias documented in [Section 6.2](#62-outcomes-and-missing-targets). |
+| Which baselines are used? | Two baselines: LendingClub's grade-based historical default rate, and logistic regression on borrower information alone. |
+| Why more than one algorithm? | We compare logistic regression, random forest, and gradient boosting, and select the winner on validation data. |
 
 ---
 
 ## 5. The data
 
-### 5.1 Two datasets, two stages
+### 5.1 Two datasets
 
-The project went through two data stages, and the repository keeps both.
+The repository holds the original course files and the full LendingClub tape. The final analysis uses the full tape.
 
-| | Midterm course files | Full LendingClub tape (current) |
+| | Course files | Full LendingClub tape |
 |---|---|---|
 | Location | `22121477/train_lending_club.csv`, `22121477/test_lending_club.csv` | `data/raw/accepted_2007_to_2018Q4.csv` (not in Git) |
 | Size | about 237,000 train and 95,000 test loans | about 2.26 million accepted loans |
@@ -223,7 +222,7 @@ Many loans in the full tape have not finished: they are Current, Late, In Grace 
 
 We drop them for two reasons. A supervised model cannot learn from a loan whose answer is unknown, and a fair evaluation of cash returns requires a finished cash path.
 
-This choice has a cost that we state openly. Loans that are still being paid on schedule are excluded, so the remaining sample over-represents loans that ended early, either by defaulting or by being paid off ahead of schedule. This pushes the average realized returns downward. We come back to this in [Section 10](#10-limitations-and-honest-caveats).
+This choice has a cost that we state openly. Loans that are still being paid on schedule are excluded, so the remaining sample over-represents loans that ended early, either by defaulting or by being paid off ahead of schedule. This pushes the average realized returns downward. We come back to this in [Section 9](#9-limitations-and-honest-caveats).
 
 ### 6.3 Time splits
 
@@ -237,7 +236,7 @@ We split by the loan's issue date and never shuffle.
 | Validation | January to June 2016 | Choose the winning model and the invisible-prime cutoff |
 | Test | July 2016 to December 2018 (resolved loans only) | Report final results once, with everything frozen |
 
-The reason for a separate validation period is to avoid choosing the cutoff while looking at the final exam. At the midterm, our cutoff was chosen after seeing test results, which flatters the numbers. The validation period fixes that.
+The reason for a separate validation period is to choose the model and cutoff without looking at the final test period, so the test results are a clean check.
 
 ### 6.4 Features and leakage rules
 
@@ -267,7 +266,7 @@ Key settings are in [`scripts/run_model_bakeoff.py`](scripts/run_model_bakeoff.p
 **Two baselines for comparison:**
 
 1. **Grade only.** Each loan's risk is simply the historical training-period default rate of its sub-grade. This is the seller's view of risk.
-2. **Logistic regression on borrower features only.** The simplest machine learning approach, and an upgrade of the midterm baseline notebook.
+2. **Logistic regression on borrower features only.** The simplest machine learning approach, and a step up from the course-file baseline in notebook `01_baseline_model.ipynb`.
 
 ### 6.6 How we score the models
 
@@ -305,7 +304,7 @@ realized return = cash received / loan amount - 1
 Three points about this calculation are worth understanding.
 
 - **Prepayments are included automatically.** If a borrower pays early, the interest recorded is smaller than the full schedule would have produced, and we do not invent the missing interest. Only money that was actually received counts.
-- **Loss given default is measured, not assumed.** At the midterm we assumed that a default loses 60% of the loan. With the full tape we read the loss directly from the cash.
+- **Loss given default is measured, not assumed.** A common simplification assumes that a default loses 60% of the loan. With the full tape we read the loss directly from the cash.
 - **It is a simple cash multiple, not an annualized return.** It is well suited to comparing groups of loans but it does not account for the timing of payments the way a bank's internal rate of return would.
 
 ![LGD explained](outputs/charts/lgd_explained.png)
@@ -422,33 +421,11 @@ The flagged borrowers carry much less debt relative to their earnings, and they 
 
 LendingClub's grade and interest rate come from a broad underwriting and pricing process. A loan can end up in a D through G bucket for reasons that apply to the bucket as a whole, and the resulting interest rate is high for everyone in it. The model, which can see how low the borrower's leverage is, recognizes that the particular loan is a comfortable one. So the grade says "risky," while the borrower's real circumstances say "easy to repay."
 
-This is an explanation consistent with the evidence, not a proven cause. In particular, part of what looks like borrower quality may simply be the effect of a small loan, and a matched comparison of borrowers taking similar loan sizes would help separate the two (see [Future work](#14-future-work)).
+This is an explanation consistent with the evidence, not a proven cause. In particular, part of what looks like borrower quality may simply be the effect of a small loan, and a matched comparison of borrowers taking similar loan sizes would help separate the two (see [Future work](#13-future-work)).
 
 ---
 
-## 9. How the final results relate to the midterm results
-
-Readers who saw the midterm will notice that the headline numbers have changed. This is expected and not a contradiction, so here is why.
-
-| | Midterm (notebook `02`) | Final (notebooks `03` and `04`) |
-|---|---|---|
-| Data | Course files: 236,846 train loans and 93,607 test loans with known outcomes | Full tape: about 599k train, 175k validation, 344k test resolved loans |
-| Train period | 2014 to mid-2016 | 2014 to 2015 |
-| Test period | Mid-2016 to 2018 | Mid-2016 to 2018 |
-| Cutoff | A fixed 15% predicted-risk cutoff, evaluated directly on the test period with no separate validation period | Chosen on a separate validation period, then frozen |
-| Returns | Estimated, assuming a 60% loss on default and no early payoffs | Measured from actual cash received |
-| Invisible primes found | 937 | 1,699 |
-| Their default rate | 6.9% | 15.6% |
-| Grade B default rate in test | about 6.0% | 15.6% |
-| Overall default rate in test | about 15.8% | 22.6% |
-
-The final default rates are much higher across every group, including grade B, so this is a difference in the underlying sample and not only in our model. The course files and the full tape define and select loans differently, and we have not reconciled exactly why the course test set shows lower default rates than the full tape does for the same issue dates. The most likely contributors are how the course files labeled loans that had not yet finished and which loans they included, but we have not confirmed this. What we can say is that the invisible-prime default rate sits at grade B's level in both analyses (6.9% against 6.0% at the midterm, and 15.6% against 15.6% now), and that the final analysis is the more trustworthy of the two because it uses actual outcomes, a separate validation period, and a cutoff that was frozen before testing.
-
-The qualitative conclusion is the same in both: a model finds D through G loans that default at roughly grade B levels while paying much higher interest rates.
-
----
-
-## 10. Limitations and honest caveats
+## 9. Limitations and honest caveats
 
 We would rather you hear these from us than discover them.
 
@@ -474,7 +451,7 @@ We would rather you hear these from us than discover them.
 
 ---
 
-## 11. Potential uses and stakeholders
+## 10. Potential uses and stakeholders
 
 The project is a research prototype, not a production system, but the idea it demonstrates has several natural audiences. For each, we note both the opportunity and the caution.
 
@@ -496,7 +473,7 @@ If grades overcharge low-leverage borrowers, then better pricing could translate
 
 ### Regulators and consumer advocates
 
-Fair lending and model governance regulators care about both sides of this work. A model that finds overpriced borrowers is promising, but one that relies on proxies for protected characteristics is a concern. The fairness caveat in [Section 10](#10-limitations-and-honest-caveats) matters most for this audience.
+Fair lending and model governance regulators care about both sides of this work. A model that finds overpriced borrowers is promising, but one that relies on proxies for protected characteristics is a concern. The fairness caveat in [Section 9](#9-limitations-and-honest-caveats) matters most for this audience.
 
 ### Students, researchers, and instructors
 
@@ -508,7 +485,7 @@ Nothing here is investment advice or lending policy. The results describe one hi
 
 ---
 
-## 12. Repository guide, file by file
+## 11. Repository guide, file by file
 
 ```text
 Invisible_Primes_Project/
@@ -553,10 +530,10 @@ Invisible_Primes_Project/
 
 | File | What it does |
 |---|---|
-| `01_exploration_invisible_primes_model.ipynb` | Midterm exploration of the course data: missing values, the overall default rate (16.84% in the training file), and how repayment varies across FICO, DTI, and interest-rate bands, including a grid of FICO band by interest-rate band. |
-| `01_baseline_model.ipynb` | Midterm logistic regression on ten borrower features without interest rate. ROC-AUC about 0.70. At the default 0.5 threshold it reaches 84% accuracy but catches under 1% of defaults, which shows why accuracy is misleading here. |
+| `01_exploration_invisible_primes_model.ipynb` | Early exploration of the course-file data: missing values, the overall default rate (16.84% in the training file), and how repayment varies across FICO, DTI, and interest-rate bands, including a grid of FICO band by interest-rate band. |
+| `01_baseline_model.ipynb` | Logistic regression on ten borrower features, using the course files, without interest rate. ROC-AUC about 0.70. At the default 0.5 threshold it reaches 84% accuracy but catches under 1% of defaults, which shows why accuracy is misleading here. |
 | `01_expanded_model.ipynb` | The same model with interest rate added. ROC-AUC rises to about 0.81 because the interest rate carries LendingClub's own risk judgment. Includes confusion matrices and a threshold table. |
-| `02_invisible_primes_default_and_pricing.ipynb` | The midterm invisible-prime analysis on the course data, including the estimated-return calculation that assumed a 60% loss on default. Superseded by notebooks 03 and 04, but kept as history. Its saved outputs may reflect later edits, so treat the figures in Section 9 as the reference for the midterm. |
+| `02_invisible_primes_default_and_pricing.ipynb` | Invisible-prime analysis on the course-file data, including an estimated-return calculation that assumed a 60% loss on default. Superseded by notebooks 03 and 04 and kept for reference. |
 | `03_data_prep_full_lendingclub.ipynb` | A narrative wrapper around `scripts/prep_full_lendingclub.py`. Explains the outcome rule, the dropped loans, and the time splits, and shows summary tables. |
 | `04_model_bakeoff_and_invisible_primes.ipynb` | A narrative wrapper that loads the outputs of `scripts/run_model_bakeoff.py` and displays the bakeoff, the invisible-prime table, and the return charts. |
 
@@ -591,12 +568,12 @@ Invisible_Primes_Project/
 | `data/raw/` | Where you place `accepted_2007_to_2018Q4.csv`. Ignored by Git. |
 | `data/processed/` | The generated analysis extract. Ignored by Git. |
 | `docs/TECHNICAL_NOTES.md` | A short summary of scope, missing-target handling, baselines, models, splits, and the return formula. |
-| `22121477/` | The two course CSVs used only by the midterm notebooks. |
-| `.chart1.png`, `.chart2.png` | Charts from the midterm analysis. |
+| `22121477/` | The two course-file CSVs used by notebooks 01 and 02. |
+| `.chart1.png`, `.chart2.png` | Charts from the early course-file analysis. |
 
 ---
 
-## 13. How to reproduce everything
+## 12. How to reproduce everything
 
 ### Requirements
 
@@ -640,7 +617,7 @@ The random forest and boosting models use a fixed random seed, and logistic regr
 
 ---
 
-## 14. Future work
+## 13. Future work
 
 Roughly in order of how much each would strengthen the case.
 
@@ -655,8 +632,8 @@ Roughly in order of how much each would strengthen the case.
 
 ---
 
-## 15. Notes on data, licensing, and responsible use
+## 14. Notes on data, licensing, and responsible use
 
-- **Data.** The LendingClub accepted-loan data is distributed as CC0 (public domain). We do not redistribute the 1.6 GB tape in this repository. The two smaller course files in `22121477/` are included so the midterm notebooks run.
-- **Code.** This repository does not yet include a software license. If you plan to reuse the code beyond this course project, add one first.
+- **Data.** The LendingClub accepted-loan data is distributed as CC0 (public domain). We do not redistribute the 1.6 GB tape in this repository. The two smaller course files in `22121477/` are included so notebooks 01 and 02 run.
+- **Code.** This repository does not yet include a software license. If you plan to reuse the code beyond this project, add one first.
 - **Use.** This is an academic project. It is not financial advice, an underwriting policy, or a product recommendation.
